@@ -24,15 +24,30 @@ os.chdir(REPO)
 
 
 def fetch_page(n):
-    body = json.dumps({"pageNumber": n, "pageSize": PAGE_SIZE,
-                       "buCodeList": ["HKTV"], "storeId": [STORE_ID]}).encode()
+    # 2026-12-15: MMS inventory API now requires a base64 envelope:
+    #   {"data": "<Base64 of the JSON request body>"}
+    # (plain JSON body -> HTTP 400 {"code":"FAIL","response":{"requestBody":
+    #  "Request body must be {\"data\": \"<Base64 JSON>\"}"}})
+    import base64
+    inner = json.dumps({"pageNumber": n, "pageSize": PAGE_SIZE,
+                        "buCodeList": ["HKTV"], "storeId": [STORE_ID]}).encode()
+    body = json.dumps({"data": base64.b64encode(inner).decode()}).encode()
     req = urllib.request.Request(API, data=body, headers={
         'Content-Type': 'application/json',
         'Authorization': 'Bearer ' + TOKEN,
         'Accept': 'application/json, text/plain, */*',
+        'Origin': 'https://merchant.shoalter.com',
+        'Referer': 'https://merchant.shoalter.com/',
     })
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+        d = json.load(r)
+    # tolerate a base64-enveloped response as well
+    if isinstance(d, dict) and isinstance(d.get('data'), str) and 'code' not in d:
+        try:
+            d = json.loads(base64.b64decode(d['data']).decode())
+        except Exception:
+            pass
+    return d
 
 
 # ---- 1. Fetch all pages ----
